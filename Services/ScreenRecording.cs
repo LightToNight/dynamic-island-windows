@@ -18,9 +18,8 @@ public sealed class ScreenRecording
     {
         get
         {
-            var root = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
-            var dir = Path.Combine(root, "Dynamic Island");          // folder from before the rename
-            if (!Directory.Exists(dir)) dir = Path.Combine(root, "Atoll");
+            var root = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            var dir = Path.Combine(root, "ВидеоЗаписи");
             Directory.CreateDirectory(dir);
             return dir;
         }
@@ -59,7 +58,8 @@ public sealed class ScreenRecording
             {
                 Framerate = 60,
                 IsFixedFramerate = false,
-                IsHardwareEncodingEnabled = true,
+                // The hardware encoder on this PC stalls while finalizing the MP4.
+                IsHardwareEncodingEnabled = false,
                 Quality = 80,
                 Encoder = new H264VideoEncoder
                 {

@@ -97,7 +97,7 @@ public partial class MainWindow
                 b.Background = rec ? TintBrush("#FF453A", 0xFF) : TintBrush(top, 0x22);
                 if (rec) b.Foreground = Brushes.White;
             }
-            b.Click += (_, _) => _ = RunAction(id);
+            b.Click += (_, _) => _ = RunAction(id == "region" ? "voidshot-region" : id);
             ActionsGrid.Children.Add(b);
         }
 
@@ -149,6 +149,7 @@ public partial class MainWindow
         {
             switch (id)
             {
+                case "voidshot-region": await OpenVoidshotAsync(); break;
                 case "region": await RegionScreenshotAsync(); break;
                 case "full": await FullScreenshotAsync(); break;
                 case "ocr": await OcrFromScreenAsync(); break;
@@ -194,6 +195,52 @@ public partial class MainWindow
         if (FullscreenInFront) { await FullScreenshotAsync(); return; }
         var img = await PickRegionAsync();
         if (img != null) ShotTaken(img);
+    }
+
+    private async Task OpenVoidshotAsync()
+    {
+        string exe = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Voidshot", "voidshot.exe");
+        string config = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "com.voidshot.desktop", "settings.json");
+        using var settings = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(config));
+        var shortcut = settings.RootElement.GetProperty("hotkey").GetString() ?? "";
+        var converter = new System.Windows.Forms.KeysConverter();
+        var keys = (System.Windows.Forms.Keys)converter.ConvertFromInvariantString(shortcut.Replace("Control+", "Ctrl+", StringComparison.OrdinalIgnoreCase))!;
+        var key = keys & System.Windows.Forms.Keys.KeyCode;
+        if (key == System.Windows.Forms.Keys.None || (int)key > 255)
+            throw new InvalidOperationException("Проверьте сочетание клавиш в Voidshot.");
+
+        bool running = false;
+        foreach (var process in Process.GetProcessesByName("voidshot"))
+        {
+            using (process)
+                running |= string.Equals(process.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase);
+        }
+        if (!running)
+        {
+            using var started = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false });
+            if (started == null) throw new InvalidOperationException("Не удалось запустить Voidshot.");
+            await Task.Run(() => started.WaitForInputIdle(5000));
+            await Task.Delay(750);
+        }
+
+        await HideForShot();
+        try
+        {
+            var chord = new List<ushort>();
+            if (keys.HasFlag(System.Windows.Forms.Keys.Control)) chord.Add(0x11);
+            if (keys.HasFlag(System.Windows.Forms.Keys.Alt)) chord.Add(0x12);
+            if (keys.HasFlag(System.Windows.Forms.Keys.Shift)) chord.Add(0x10);
+            chord.Add((ushort)key);
+            static Native.INPUT Input(ushort vk, bool up) => new()
+            {
+                type = 1, u = new Native.INPUTUNION { ki = new Native.KEYBDINPUT { wVk = vk, dwFlags = up ? 2u : 0u } }
+            };
+            var sequence = chord.Select(vk => Input(vk, false)).Concat(chord.AsEnumerable().Reverse().Select(vk => Input(vk, true))).ToArray();
+            if (Native.SendInput((uint)sequence.Length, sequence, System.Runtime.InteropServices.Marshal.SizeOf<Native.INPUT>()) != sequence.Length)
+                throw new InvalidOperationException("Windows не передала сочетание клавиш Voidshot.");
+            await Task.Delay(350);
+        }
+        finally { if (!_fullscreenHidden) Root.Opacity = 1; }
     }
 
     private async Task HideForShot()
